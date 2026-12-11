@@ -1,41 +1,44 @@
-# doc-chat-api — Backend application
+# doc-chat-api
 
-A TypeScript + Express retrieval-augmented generation backend that lets users upload documents (PDFs with complex tables and plain text) and ask questions with strict tenant isolation, atomic versioning, and hard deletes.
+Backend API for uploading documents (PDFs with complex tables and plain text) and asking questions against them. Built with TypeScript, Express, MongoDB Atlas, LlamaParse, and Gemini.
 
-- **Live API:** `<>`
-- **Frontend URL:** `<>`
 
----
+## Architecture
 
-## How It Works
+Standard layered setup: routes -> controllers -> services -> repos.
 
-The backend follows a layerd architecture (`Routes → Controllers → Services → Repos`):
+- Auth: JWT-based user auth. Every document and vector chunk is scoped to userId.
+- Parsing & Embeddings: PDFs are converted to Markdown via LlamaParse and embedded with Gemini.
+- Versioning: Re-uploading a file with the same filename runs a MongoDB transaction that marks older versions as isActive: false and saves new version as active.
+- Grounded Answers: Vector search runs and if nothing matches, the API abstains.
 
-1. **Ingestion (`POST /api/documents/upload`)**:
-   - Files are buffered in memory via `multer`.
-   - PDFs are parsed into structured Markdown via **LlamaParse** to preserve multi-column tables and page boundaries.
-   - A table-aware chunker splits prose while keeping Markdown tables intact, attaching `pageNumber` metadata.
-   - Chunks are embedded with **Gemini (`gemini-embedding-001`, 1536 dims, `RETRIEVAL_DOCUMENT`)** and stored in **MongoDB Atlas**.
-2. **Atomic Versioning**:
-   - Re-uploading a file with an existing `filename` for the same `userId` runs a MongoDB transaction that marks prior versions (`Doc` and `Chunk`) `isActive: false` and inserts `version + 1` as `isActive: true`.
-3. **Grounded Retrieval & Q&A (`POST /api/chat`)**:
-   - Queries are embedded (`RETRIEVAL_QUERY`) and searched via **MongoDB Atlas `$vectorSearch`**, pre-filtered strictly by `userId` and `isActive: true`.
-   - If no chunk passes the similarity threshold (`0.55`), the API abstains rather than hallucinating.
-   - Retrieved chunks are wrapped in `<untrusted_document_chunk>` XML tags with system instructions treating document text strictly as data (preventing prompt injection) and returned with inline `[1]` citations.
-4. **Hard Deletes (`DELETE /api/documents/:id`)**:
-   - Deletes all versions of the document and every associated vector chunk for that `userId` inside an atomic transaction.
+## API Endpoints
 
----
+Protected routes require "Authorization: Bearer <token>".
+
+### Auth
+- `POST /api/auth/signup` - Register a new user.
+  - Body: `{ "name": "Jane", "email": "test@example.com", "password": "secret1234" }`
+- `POST /api/auth/login` - Authenticate and get a JWT token.
+  - Body: `{ "email": "test@example.com", "password": "secret1234" }`
+
+### Documents
+- `POST /api/documents/upload` (Auth required) - Upload a PDF or TXT file (multipart/form-data, field: file). Parses, chunks, embeds, and indexes the document.
+- `DELETE /api/documents/:id` (Auth required) - Hard-deletes all versions and vector chunks for that document in a single transaction.
+
+### Chat
+- `POST /api/chat` (Auth required) - Ask a question across your active documents.
+  - Body: `{ "question": "What was the Q3 revenue?" }`
 
 ## Running Locally
 
 ### Prerequisites
 - Node.js 20+
-- MongoDB Atlas free M0 cluster with a Vector Search index 
-- Google AI Studio API key (`GEMINI_API_KEY`) & LlamaCloud API key (`LLAMA_CLOUD_API_KEY`)
+- MongoDB Atlas M0 cluster with a Vector Search index
+- GEMINI_API_KEY, LLAMA_CLOUD_API_KEY, and JWT_SECRET
 
-### Setup & Start
+### Setup
 ```bash
 npm install
-cp .env.example .env   # Fill in your keys
-npm run dev            # Runs on http://localhost:4000
+cp .env.example .env   # API keys and MongoDB URI
+npm run dev            # Starts server on http://localhost:4000
