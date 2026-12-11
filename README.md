@@ -1,4 +1,4 @@
-# DocChat API
+# doc-chat-api
 
 Backend API for DocChat, an app where users can sign up, upload their own documents (PDF, Markdown, or text), and ask questions with source citations.
 
